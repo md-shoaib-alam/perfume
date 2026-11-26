@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import dynamic from 'next/dynamic';
@@ -8,7 +8,7 @@ import { useRouter } from 'next/navigation';
 import { AnnouncementBar } from '../components/AnnouncementBar';
 import { Navbar } from '../components/Navbar';
 import { Footer } from '../components/Footer';
-import { useCart } from '../hooks/useCart';
+import { useCart, getCartSnapshot } from '../hooks/useCart';
 import { api } from '../services/api';
 import { getProductSlug } from '../utils/slug';
 import { isProductSoldOut } from '@/lib/pricing';
@@ -48,6 +48,25 @@ export default function DiscoverySetPage() {
         if (cancelled) return;
         setSet(config);
         setProducts(catalogue || []);
+
+        // A set already sitting in the bag has to survive a refresh: the picks live
+        // on the cart line, so seed from it instead of starting empty.
+        if (config) {
+          const baggedLine = getCartSnapshot().find((item) => item.setId === config.id);
+          if (baggedLine?.picks?.length) {
+            const validIds = baggedLine.picks
+              .map((pick) => pick.productId)
+              .filter((id) => config.poolProductIds.includes(id))
+              .slice(0, config.maxPicks);
+            if (validIds.length > 0) setSelectedIds(validIds);
+          }
+        }
+
+        try {
+          if (!localStorage.getItem('bb_discovery_intro_seen')) setIntroOpen(true);
+        } catch {
+          setIntroOpen(true);
+        }
       } catch (err) {
         console.warn('Failed to load discovery set:', err);
       } finally {
@@ -59,24 +78,6 @@ export default function DiscoverySetPage() {
       cancelled = true;
     };
   }, []);
-
-  // A set already sitting in the bag has to survive a refresh: the picks live on
-  // the cart line, so the builder seeds from it instead of starting empty.
-  const seededRef = useRef(false);
-  useEffect(() => {
-    if (loading || !set || seededRef.current) return;
-    seededRef.current = true;
-
-    const baggedLine = cartItems.find((item) => item.setId === set.id);
-    if (!baggedLine?.picks?.length) return;
-
-    const validIds = baggedLine.picks
-      .map((pick) => pick.productId)
-      .filter((id) => set.poolProductIds.includes(id))
-      .slice(0, set.maxPicks);
-
-    if (validIds.length > 0) setSelectedIds(validIds);
-  }, [loading, set, cartItems]);
 
   const closeIntro = () => {
     setIntroOpen(false);
@@ -177,15 +178,6 @@ export default function DiscoverySetPage() {
     const addedOk = addDiscoverySet(set, picks, 1);
     if (addedOk) setAdded(true);
   };
-
-  useEffect(() => {
-    if (loading || !isSetLive) return;
-    try {
-      if (!localStorage.getItem('bb_discovery_intro_seen')) setIntroOpen(true);
-    } catch {
-      setIntroOpen(true);
-    }
-  }, [loading, isSetLive]);
 
   const shell = (children: React.ReactNode) => (
     <main className="flex-1">{children}</main>
@@ -511,7 +503,7 @@ export default function DiscoverySetPage() {
                 </div>
               </div>
 
-              {introOpen && set && (
+              {introOpen && isSetLive && set && (
                 <div
                   className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm"
                   onClick={closeIntro}

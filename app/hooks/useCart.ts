@@ -117,6 +117,14 @@ function getStoreSnapshot(): CartItem[] {
   return cartStore;
 }
 
+/**
+ * Reads the cart outside React so a page can seed its own state from a saved
+ * line during an async load instead of doing it from an effect.
+ */
+export function getCartSnapshot(): CartItem[] {
+  return getStoreSnapshot();
+}
+
 const SERVER_EMPTY_CART: CartItem[] = [];
 function getServerSnapshot(): CartItem[] {
   return SERVER_EMPTY_CART;
