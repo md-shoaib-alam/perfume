@@ -92,6 +92,24 @@ export async function adminGuard(): Promise<NextResponse | null> {
 }
 
 /**
+ * Blocks cross-site form posts and fetches against admin writes. Browsers always
+ * attach Origin on a cross-origin request, so a mismatched Origin is proof the
+ * caller is not this site even when the admin's session cookie is attached.
+ */
+export function sameOriginGuard(req: Request): NextResponse | null {
+  const origin = req.headers.get('origin');
+  if (!origin) return null;
+
+  try {
+    if (new URL(origin).host === new URL(req.url).host) return null;
+  } catch {
+    return NextResponse.json({ error: 'Forbidden: Untrusted request origin' }, { status: 403 });
+  }
+
+  return NextResponse.json({ error: 'Forbidden: Untrusted request origin' }, { status: 403 });
+}
+
+/**
  * Updates a user's role in Clerk publicMetadata (Admin-only server function).
  */
 export async function setUserRole(targetUserId: string, role: Role) {

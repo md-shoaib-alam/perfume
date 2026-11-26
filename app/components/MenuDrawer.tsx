@@ -202,9 +202,7 @@ export const MenuDrawer: React.FC<MenuDrawerProps> = ({
       ? [{ name: 'For Her', hasArrow: false, href: '/collections/for-her' }]
       : []),
     ...(collectionSubMenuItems.length > 0 ? [{ name: 'Shop by Collection', hasArrow: true }] : []),
-    ...(hasCategoryProducts('discovery-set')
-      ? [{ name: 'Trial Sets', hasArrow: false, href: '/collections/discovery-set' }]
-      : []),
+    { name: 'Discovery Set', hasArrow: false, href: '/discovery-set' },
     ...(collectorsEditionItems.length > 0 ? [{ name: "Collector's Edition", hasArrow: true }] : []),
     ...(comboSubMenuItems.length > 0 ? [{ name: 'Combo', hasArrow: true }] : []),
     ...(hasMyClosetProducts

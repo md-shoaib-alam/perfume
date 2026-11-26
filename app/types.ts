@@ -50,11 +50,34 @@ export interface Product {
   storyBlocks?: ProductStoryBlock[];
 }
 
+export interface DiscoveryPick {
+  productId: string;
+  name: string;
+  image: string;
+  size: string;
+}
+
+export interface DiscoverySetConfig {
+  id: string;
+  name: string;
+  description: string;
+  price: number;
+  mrp: number;
+  minPicks: number;
+  maxPicks: number;
+  sampleSize: string;
+  poolProductIds: string[];
+  image: string;
+  isActive: boolean;
+}
+
 export interface CartItem {
   product: Product;
   quantity: number;
   selectedSize?: string;
   unitPrice?: number;
+  setId?: string;
+  picks?: DiscoveryPick[];
 }
 
 export interface Review {

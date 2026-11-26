@@ -3,7 +3,8 @@ import Razorpay from 'razorpay';
 import { databases, APPWRITE_DATABASE_ID } from '@/lib/appwriteServer';
 import { ID, Query } from '@/lib/appwriteServer';
 import { auth } from '@clerk/nextjs/server';
-import { calculateOrderBreakdown, isProductSoldOut } from '@/lib/pricing';
+import { calculateOrderBreakdown, isProductSoldOut, normalizeDiscoverySetDoc, validateDiscoverySetPicks } from '@/lib/pricing';
+import { fetchDiscoverySetRowById } from '@/lib/discoverySets';
 
 export async function POST(req: Request) {
   try {
@@ -30,9 +31,74 @@ export async function POST(req: Request) {
     }
 
     // 3. Fetch trusted Appwrite product documents
-    const itemsWithDocs: Array<{ productDoc: any; selectedSize?: string; quantity?: number }> = [];
+    const itemsWithDocs: Array<{
+      productDoc?: any;
+      setDoc?: any;
+      pickDocs?: any[];
+      selectedSize?: string;
+      quantity?: number;
+    }> = [];
+
+    const clampQuantity = (raw: unknown) =>
+      Math.max(1, Math.min(100, Math.floor(Number(raw) || 1)));
 
     for (const item of rawItems) {
+      const setId = String(item.setId || '').trim();
+
+      // Discovery set lines are priced from the set row, never from the client.
+      if (setId) {
+        const setDoc = await fetchDiscoverySetRowById(setId);
+        if (!setDoc) {
+          return NextResponse.json(
+            { error: 'A discovery set in your bag is no longer available. Please rebuild it.' },
+            { status: 400 }
+          );
+        }
+
+        const set = normalizeDiscoverySetDoc(setDoc);
+        if (!set) {
+          return NextResponse.json({ error: 'The discovery set could not be read.' }, { status: 400 });
+        }
+
+        const pickIds = Array.isArray(item.pickProductIds)
+          ? item.pickProductIds.map((id: any) => String(id).trim()).filter(Boolean)
+          : [];
+
+        const pickCheck = validateDiscoverySetPicks(set, pickIds);
+        if (!pickCheck.valid) {
+          return NextResponse.json({ error: pickCheck.error }, { status: 400 });
+        }
+
+        const pickDocs: any[] = [];
+        for (const pickId of pickIds) {
+          let pickDoc: any = null;
+          try {
+            pickDoc = await databases.getDocument(APPWRITE_DATABASE_ID, 'products', pickId);
+          } catch (e) {
+            console.warn(`Discovery set pick ${pickId} not found in database:`, e);
+          }
+
+          if (!pickDoc) {
+            return NextResponse.json(
+              { error: 'One of the fragrances in your discovery set is no longer in the catalogue. Please rebuild it.' },
+              { status: 400 }
+            );
+          }
+
+          if (isProductSoldOut(pickDoc, set.sampleSize)) {
+            return NextResponse.json(
+              { error: `"${pickDoc.name}" is out of stock and cannot be included in your discovery set.` },
+              { status: 400 }
+            );
+          }
+
+          pickDocs.push(pickDoc);
+        }
+
+        itemsWithDocs.push({ setDoc, pickDocs, quantity: clampQuantity(item.quantity) });
+        continue;
+      }
+
       const productId = item.productId || item.id || item.product?.id;
       if (!productId) continue;
 
@@ -57,7 +123,7 @@ export async function POST(req: Request) {
       itemsWithDocs.push({
         productDoc,
         selectedSize: resolvedSize,
-        quantity: Math.max(1, Math.min(100, Math.floor(Number(item.quantity) || 1)))
+        quantity: clampQuantity(item.quantity)
       });
     }
 

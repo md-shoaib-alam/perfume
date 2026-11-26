@@ -2,7 +2,7 @@
 
 import { useEffect, useCallback, useRef, useSyncExternalStore } from 'react';
 import { useUser } from '@clerk/nextjs';
-import type { Product, CartItem } from '../types';
+import type { Product, CartItem, DiscoverySetConfig, DiscoveryPick } from '../types';
 import { resolveProductUnitPrice, resolveProductSizeOptions, isProductSoldOut } from '@/lib/pricing';
 
 const CART_STORAGE_KEY = 'neesh_cart_items_v1';
@@ -14,7 +14,10 @@ const getCleanProductId = (product: Product | { id?: string; name?: string }): s
     .trim();
 };
 
-const getItemCompositeKey = (productId: string, size?: string): string => {
+const getItemCompositeKey = (productId: string, size?: string, setId?: string): string => {
+  // A discovery set is one bag line regardless of how many picks it holds, so it
+  // keys on the set alone and re-picking overwrites the line instead of stacking.
+  if (setId) return `discovery-set::${setId.toLowerCase().trim()}`;
   const cleanId = productId.toLowerCase().trim();
   const cleanSize = (size || 'default').toLowerCase().trim();
   return `${cleanId}::${cleanSize}`;
@@ -32,7 +35,7 @@ const mergeCartLists = (activeLocalList: CartItem[], savedAccountList: CartItem[
   activeLocalList.forEach((item) => {
     if (!item?.product) return;
     const cleanId = getCleanProductId(item.product);
-    const key = getItemCompositeKey(cleanId, item.selectedSize);
+    const key = getItemCompositeKey(cleanId, item.selectedSize, item.setId);
     mergedMap.set(key, { ...item });
   });
 
@@ -40,7 +43,7 @@ const mergeCartLists = (activeLocalList: CartItem[], savedAccountList: CartItem[
   savedAccountList.forEach((item) => {
     if (!item?.product) return;
     const cleanId = getCleanProductId(item.product);
-    const key = getItemCompositeKey(cleanId, item.selectedSize);
+    const key = getItemCompositeKey(cleanId, item.selectedSize, item.setId);
     if (!mergedMap.has(key)) {
       mergedMap.set(key, { ...item });
     }
@@ -207,7 +210,7 @@ export function useCart() {
 
     const existingIndex = cartStore.findIndex((item) => {
       const itemCleanId = getCleanProductId(item.product);
-      return getItemCompositeKey(itemCleanId, item.selectedSize) === targetKey;
+      return getItemCompositeKey(itemCleanId, item.selectedSize, item.setId) === targetKey;
     });
 
     let nextItems: CartItem[];
@@ -233,8 +236,67 @@ export function useCart() {
     return true;
   }, [user?.id, setIsCartOpen]);
 
-  const updateQuantity = useCallback((productId: string, delta: number, size?: string) => {
+  /**
+   * Adds (or replaces) the single bag line for a discovery set. Validation lives
+   * server-side at checkout; this only refuses an out-of-range pick count.
+   */
+  const addDiscoverySet = useCallback((set: DiscoverySetConfig, picks: DiscoveryPick[], quantity: number = 1) => {
     initStoreIfNeeded();
+
+    if (!set?.id || set.price <= 0) return false;
+    if (picks.length < set.minPicks || picks.length > set.maxPicks) return false;
+
+    const setLabel = `${picks.length} x ${set.sampleSize}`;
+    const targetKey = getItemCompositeKey(set.id, setLabel, set.id);
+
+    const setProduct: Product = {
+      id: set.id,
+      name: set.name || 'Discovery Set',
+      subtitle: 'Discovery Set',
+      category: 'discovery-set',
+      price: set.price,
+      originalPrice: set.mrp > set.price ? set.mrp : set.price,
+      rating: 0,
+      reviewsCount: 0,
+      volume: setLabel,
+      image: set.image || picks[0]?.image || '',
+      hoverImage: '',
+      description: set.description || '',
+      stock: 100,
+      notes: { top: [], heart: [], base: [] },
+      sizeOptions: [
+        {
+          size: setLabel,
+          price: set.price,
+          originalPrice: set.mrp > set.price ? set.mrp : set.price
+        }
+      ]
+    };
+
+    const line: CartItem = {
+      product: setProduct,
+      quantity,
+      selectedSize: setLabel,
+      unitPrice: set.price,
+      setId: set.id,
+      picks
+    };
+
+    const existingIndex = cartStore.findIndex((item) =>
+      getItemCompositeKey(getCleanProductId(item.product), item.selectedSize, item.setId) === targetKey
+    );
+
+    const nextItems =
+      existingIndex > -1
+        ? cartStore.map((item, idx) => (idx === existingIndex ? line : item))
+        : [...cartStore, line];
+
+    setCartStore(nextItems, user?.id);
+    setIsCartOpen(true);
+    return true;
+  }, [user?.id, setIsCartOpen]);
+
+  const updateQuantity = useCallback((productId: string, delta: number, size?: string) => {    initStoreIfNeeded();
     const targetCleanId = productId.toLowerCase().trim();
     const targetSize = size ? size.toLowerCase().trim() : undefined;
 
@@ -298,6 +360,7 @@ export function useCart() {
     isCartOpen,
     setIsCartOpen,
     addToCart,
+    addDiscoverySet,
     updateQuantity,
     removeItem,
     clearCart,

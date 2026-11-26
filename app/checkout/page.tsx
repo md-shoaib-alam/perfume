@@ -653,7 +653,10 @@ export default function CheckoutPage() {
           productId: item.product.id,
           quantity: item.quantity,
           selectedSize: item.selectedSize || item.product.volume || '100ml',
-          unitPrice: item.unitPrice ?? item.product.price
+          unitPrice: item.unitPrice ?? item.product.price,
+          ...(item.setId
+            ? { setId: item.setId, pickProductIds: (item.picks || []).map((pick) => pick.productId) }
+            : {})
         })),
         customer: formData,
         couponCode: appliedCoupon || undefined

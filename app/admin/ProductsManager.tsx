@@ -12,6 +12,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { queryKeys, useCollectionsQuery } from '../hooks/useQueries';
 import { STANDARD_LANDING_PAGES, COLLECTION_LANDING_SLUGS } from './collections/types';
 import { ProductsRouteProvider } from './products/productsRoute';
+import { DiscoverySetPanel } from './DiscoverySetPanel';
 
 export const ProductsManager: React.FC<{ children?: React.ReactNode }> = ({ children }) => {
   const queryClient = useQueryClient();
@@ -58,6 +59,7 @@ export const ProductsManager: React.FC<{ children?: React.ReactNode }> = ({ chil
   
   // Modal state
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [activeTab, setActiveTab] = useState<'catalog' | 'discovery'>('catalog');
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [formData, setFormData] = useState<Partial<Product>>({
     name: '',
@@ -84,6 +86,11 @@ export const ProductsManager: React.FC<{ children?: React.ReactNode }> = ({ chil
     ],
     storyBlocks: []
   });
+
+  // A deep-linked editor always belongs to the catalog tab.
+  useEffect(() => {
+    if (isModalOpen) setActiveTab('catalog');
+  }, [isModalOpen]);
 
   const loadData = async (isInitial = false) => {
     if (isInitial || products.length === 0) {
@@ -331,6 +338,30 @@ export const ProductsManager: React.FC<{ children?: React.ReactNode }> = ({ chil
   return (
     <ProductsRouteProvider value={{ openAdd, openEditByParam, closeEditor }}>
       <div className="space-y-6 font-sans">
+      {/* Section Tabs */}
+      <div className="flex items-center gap-1.5 bg-white p-1.5 rounded-xl border border-slate-200 shadow-2xs w-fit">
+        {([
+          { key: 'catalog', label: 'All Products' },
+          { key: 'discovery', label: 'Discovery Set' }
+        ] as const).map((tab) => (
+          <button
+            key={tab.key}
+            type="button"
+            onClick={() => setActiveTab(tab.key)}
+            aria-current={activeTab === tab.key}
+            className={`px-4 py-2 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+              activeTab === tab.key
+                ? 'bg-[#c59b48] text-black'
+                : 'text-slate-600 hover:bg-slate-50'
+            }`}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
+
+      {activeTab === 'catalog' && (
+        <>
       {/* Header & Controls */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-5 rounded-2xl border border-slate-200 shadow-xs">
         <div>
@@ -625,6 +656,12 @@ export const ProductsManager: React.FC<{ children?: React.ReactNode }> = ({ chil
           </table>
         </div>
       </div>
+        </>
+      )}
+
+      {activeTab === 'discovery' && (
+        <DiscoverySetPanel products={products} loading={loading} />
+      )}
 
       {/* Full-Page Fragrance Editor */}
       {isModalOpen && (

@@ -1,4 +1,4 @@
-import type { Product, Review } from '../types';
+import type { Product, Review, DiscoverySetConfig } from '../types';
 
 // Client in-memory cache for ultra-fast instant rendering
 const productsMemoryCache = new Map<string, { data: Product[]; timestamp: number }>();
@@ -458,6 +458,28 @@ export const api = {
     );
     this.invalidateCollectionsCache();
     return updated;
+  },
+
+  // =========================================================================
+  // 6b. DISCOVERY SETS
+  // =========================================================================
+  async getDiscoverySet(opts?: { fresh?: boolean }): Promise<DiscoverySetConfig | null> {
+    try {
+      const url = opts?.fresh ? `/api/discovery-sets?_cb=${Date.now()}` : '/api/discovery-sets';
+      const res = await fetch(url, { cache: 'no-store' });
+      if (res.ok) return await res.json();
+    } catch (err) {
+      console.warn('API /api/discovery-sets error:', err);
+    }
+    return null;
+  },
+
+  async saveDiscoverySet(config: DiscoverySetConfig): Promise<DiscoverySetConfig> {
+    return apiRequest(
+      '/api/discovery-sets',
+      jsonInit('POST', config),
+      'Failed to save discovery set'
+    );
   },
 
   // =========================================================================

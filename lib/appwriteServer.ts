@@ -11,6 +11,13 @@ const APPWRITE_BUCKET_ID =
   process.env.APPWRITE_BUCKET_ID || process.env.NEXT_PUBLIC_APPWRITE_BUCKET_ID || '';
 const APPWRITE_API_KEY = process.env.APPWRITE_API_KEY || process.env.APPWRITE_API_SECRET || '';
 
+/**
+ * False means every server write runs as an Appwrite guest and depends on the
+ * table granting Any-user create/update. Anything that must not be publicly
+ * writable has to fail closed on this flag rather than attempt a guest write.
+ */
+export const hasServerKey = Boolean(APPWRITE_API_KEY);
+
 function createClient(): Client {
   if (!APPWRITE_ENDPOINT || !APPWRITE_PROJECT_ID) {
     throw new Error(

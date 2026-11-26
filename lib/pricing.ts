@@ -20,6 +20,103 @@ export interface NormalizedItem {
   price: number;
   quantity: number;
   image?: string;
+  kind?: 'discovery-set';
+  components?: Array<{ productId: string; name: string; size: string; image: string }>;
+}
+
+export interface NormalizedDiscoverySet {
+  id: string;
+  name: string;
+  description: string;
+  price: number;
+  mrp: number;
+  minPicks: number;
+  maxPicks: number;
+  sampleSize: string;
+  poolProductIds: string[];
+  image: string;
+  isActive: boolean;
+}
+
+/**
+ * Reads a discovery_sets document into a predictable shape. Appwrite returns an
+ * empty string for absent columns, so every field is coerced rather than trusted.
+ */
+export function normalizeDiscoverySetDoc(doc: any): NormalizedDiscoverySet | null {
+  if (!doc) return null;
+
+  let poolProductIds: string[] = [];
+  if (doc.poolProductIds) {
+    try {
+      const parsed =
+        typeof doc.poolProductIds === 'string' ? JSON.parse(doc.poolProductIds) : doc.poolProductIds;
+      if (Array.isArray(parsed)) {
+        poolProductIds = parsed.map((id: any) => String(id).trim()).filter(Boolean);
+      }
+    } catch (e) {
+      console.warn('Failed to parse discovery set poolProductIds:', e);
+    }
+  }
+
+  const price = Math.max(0, Math.round(Number(doc.price) || 0));
+  const mrp = Math.max(0, Math.round(Number(doc.mrp) || 0));
+  const minPicks = Math.max(1, Math.floor(Number(doc.minPicks) || 1));
+  const maxPicks = Math.max(minPicks, Math.floor(Number(doc.maxPicks) || minPicks));
+
+  return {
+    id: doc.$id || doc.id || '',
+    name: String(doc.name || '').trim(),
+    description: String(doc.description || '').trim(),
+    price,
+    mrp: mrp > price ? mrp : 0,
+    minPicks,
+    maxPicks,
+    sampleSize: String(doc.sampleSize || '10ml').trim(),
+    poolProductIds,
+    image: String(doc.image || '').trim(),
+    isActive: Boolean(doc.isActive)
+  };
+}
+
+/**
+ * Server-authoritative gate for a finished set. Returns the reason a pick
+ * collection is unbuyable instead of clamping it into shape.
+ */
+export function validateDiscoverySetPicks(
+  set: NormalizedDiscoverySet,
+  pickedProductIds: string[]
+): { valid: boolean; error?: string } {
+  if (!set.isActive) return { valid: false, error: 'This discovery set is no longer available.' };
+  if (set.price <= 0)
+    return { valid: false, error: 'This discovery set has no price configured yet.' };
+  if (set.poolProductIds.length === 0)
+    return { valid: false, error: 'This discovery set has no fragrances to choose from yet.' };
+
+  const ids = (pickedProductIds || []).map((id) => String(id).trim()).filter(Boolean);
+
+  if (new Set(ids).size !== ids.length)
+    return { valid: false, error: 'A discovery set cannot contain the same fragrance twice.' };
+
+  if (ids.length < set.minPicks)
+    return {
+      valid: false,
+      error: `Select at least ${set.minPicks} fragrances for this discovery set.`
+    };
+
+  if (ids.length > set.maxPicks)
+    return {
+      valid: false,
+      error: `This discovery set allows a maximum of ${set.maxPicks} fragrances.`
+    };
+
+  const outsidePool = ids.filter((id) => !set.poolProductIds.includes(id));
+  if (outsidePool.length > 0)
+    return {
+      valid: false,
+      error: 'One or more selected fragrances are no longer part of this discovery set.'
+    };
+
+  return { valid: true };
 }
 
 /**
@@ -167,7 +264,9 @@ export function isProductSoldOut(
  */
 export function calculateOrderBreakdown(
   items: Array<{
-    productDoc: any;
+    productDoc?: any;
+    setDoc?: any;
+    pickDocs?: any[];
     selectedSize?: string;
     quantity?: number;
   }>,
@@ -181,11 +280,37 @@ export function calculateOrderBreakdown(
   const verifiedItems: NormalizedItem[] = [];
 
   for (const item of items) {
+    const quantity = Math.max(1, Math.min(100, Math.floor(Number(item.quantity) || 1)));
+
+    if (item.setDoc) {
+      const set = normalizeDiscoverySetDoc(item.setDoc);
+      if (!set) continue;
+
+      const components = (item.pickDocs || []).map((doc: any) => ({
+        productId: doc.$id || doc.id,
+        name: doc.name || 'Fine Fragrance',
+        size: set.sampleSize,
+        image: doc.image || ''
+      }));
+
+      subtotal += set.price * quantity;
+      verifiedItems.push({
+        productId: set.id,
+        name: set.name || 'Discovery Set',
+        size: `${components.length} x ${set.sampleSize}`,
+        price: set.price,
+        quantity,
+        image: set.image || '',
+        kind: 'discovery-set',
+        components
+      });
+      continue;
+    }
+
     if (!item.productDoc) continue;
 
     const doc = item.productDoc;
     const size = item.selectedSize || doc.volume || '100ml';
-    const quantity = Math.max(1, Math.min(100, Math.floor(Number(item.quantity) || 1)));
     const unitPrice = resolveProductUnitPrice(doc, size);
     const itemTotal = unitPrice * quantity;
 
