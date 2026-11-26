@@ -34,7 +34,7 @@ export default function TermsOfServicePage() {
       {/* Main Storefront Navigation */}
       <Navbar
         cartCount={totalCartCount}
-        onOpenCart={() => setIsCartOpen(true)}
+        onOpenCart={() => setIsCartOpen(!isCartOpen)}
         onOpenMenu={() => setIsMenuOpen(true)}
         isCartOpen={isCartOpen}
         isMenuOpen={isMenuOpen}
