@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { noStoreHeaders } from '@/lib/httpCache';
 import { adminGuard, sameOriginGuard } from '@/lib/roles';
-import { databases, APPWRITE_DATABASE_ID, ID, hasServerKey } from '@/lib/appwriteServer';
+import { databases, APPWRITE_DATABASE_ID, ID } from '@/lib/appwriteServer';
 import { DISCOVERY_SETS_TABLE_ID, fetchDiscoverySetRow } from '@/lib/discoverySets';
 import { normalizeDiscoverySetDoc } from '@/lib/pricing';
 
@@ -49,18 +49,6 @@ export async function POST(req: Request) {
 
   const guard = await adminGuard();
   if (guard) return guard;
-
-  // The table grants guests read only. Without a server key this write would be
-  // refused by Appwrite for the confusing reason, so refuse it here instead.
-  if (!hasServerKey) {
-    return NextResponse.json(
-      {
-        error:
-          'Server cannot write to Appwrite: APPWRITE_API_KEY is not configured. Add it to .env locally and to the Vercel project environment variables, then redeploy.'
-      },
-      { status: 503 }
-    );
-  }
 
   try {
     const config = readConfig(await req.json());
