@@ -36,6 +36,7 @@ export const MenuDrawer: React.FC<MenuDrawerProps> = ({
   const [isScrolled, setIsScrolled] = useState(false);
   const [collections, setCollections] = useState<any[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
+  const [isDiscoverySetLive, setDiscoverySetLive] = useState(false);
   const { isSignedIn, isLoaded, user } = useUser();
   const { signOut } = useClerk();
 
@@ -44,9 +45,10 @@ export const MenuDrawer: React.FC<MenuDrawerProps> = ({
     let isMounted = true;
     const fetchNavigationData = async () => {
       try {
-        const [collectionsData, productsData] = await Promise.all([
+        const [collectionsData, productsData, discoverySet] = await Promise.all([
           api.getCollections(),
-          api.getProducts()
+          api.getProducts(),
+          api.getDiscoverySet().catch(() => null)
         ]);
         if (isMounted) {
           if (Array.isArray(collectionsData) && collectionsData.length > 0) {
@@ -55,6 +57,7 @@ export const MenuDrawer: React.FC<MenuDrawerProps> = ({
           if (Array.isArray(productsData) && productsData.length > 0) {
             setProducts(productsData);
           }
+          setDiscoverySetLive(Boolean(discoverySet?.isActive));
         }
       } catch (error) {
         console.warn('Failed to load navigation data from Appwrite:', error);
@@ -202,7 +205,9 @@ export const MenuDrawer: React.FC<MenuDrawerProps> = ({
       ? [{ name: 'For Her', hasArrow: false, href: '/collections/for-her' }]
       : []),
     ...(collectionSubMenuItems.length > 0 ? [{ name: 'Shop by Collection', hasArrow: true }] : []),
-    { name: 'Discovery Set', hasArrow: false, href: '/discovery-set' },
+    ...(isDiscoverySetLive
+      ? [{ name: 'Discovery Set', hasArrow: false, href: '/discovery-set' }]
+      : []),
     ...(collectorsEditionItems.length > 0 ? [{ name: "Collector's Edition", hasArrow: true }] : []),
     ...(comboSubMenuItems.length > 0 ? [{ name: 'Combo', hasArrow: true }] : []),
     ...(hasMyClosetProducts
